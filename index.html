@@ -380,6 +380,10 @@ form input:focus,form select:focus,form textarea:focus{outline:0;border-bottom-c
 form .err{border-bottom-color:#b3392f}
 form .btn{justify-self:start;min-height:58px;padding:0 40px}
 form .fine{font-size:12px;color:var(--mute);margin:0;align-self:center}
+.hp{position:absolute!important;left:-9999px;width:1px;height:1px;overflow:hidden}
+.ferr{grid-column:1/-1;display:none;padding:14px 18px;background:#fbeceb;border-left:2px solid #b3392f;font-size:14px}
+form .btn[disabled]{opacity:.6;pointer-events:none}
+.spin{width:14px;height:14px;border:2px solid rgba(255,255,255,.35);border-top-color:#fff;border-radius:50%;animation:sp .8s linear infinite}@keyframes sp{to{transform:rotate(360deg)}}
 .done{grid-column:1/-1;display:none;padding:18px 20px;background:var(--stone);border-left:2px solid var(--teal)}
 @media(max-width:900px){.qg{grid-template-columns:1fr}}@media(max-width:560px){form{grid-template-columns:1fr;gap:22px}form .btn{width:100%;justify-self:stretch}.gbox{flex-wrap:wrap;justify-content:center;border-radius:16px}}
 </style>
@@ -402,8 +406,10 @@ form .fine{font-size:12px;color:var(--mute);margin:0;align-self:center}
       <label><span>Budget range</span><select id="q-budget" name="budget"><option value="">Select</option><option>Under £10k</option><option>£10k – £30k</option><option>£30k – £75k</option><option>£75k – £150k</option><option>£150k +</option><option>Not sure yet</option></select></label>
       <label><span>Ideal start</span><select id="q-start" name="start"><option value="">Select</option><option>As soon as possible</option><option>Within 3 months</option><option>3 – 6 months</option><option>6 months +</option><option>Just exploring</option></select></label>
       <label class="full"><span>Tell us about your project</span><textarea id="q-msg" name="message"></textarea></label>
+      <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>
       <button class="btn" type="submit">Request quote <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 10 10 2M4 2h6v6"/></svg></button>
       <p class="fine">We'll only use your details to respond to your enquiry.</p>
+      <div class="ferr" id="ferr" role="alert"></div>
       <div class="done" id="done" role="status"><b>Thank you.</b> We've received your enquiry and will be in touch shortly.</div>
     </form>
   </div>
@@ -549,12 +555,25 @@ const onS=()=>{if(!ticking){ticking=true;requestAnimationFrame(frame)}};
 addEventListener('scroll',onS,{passive:true});addEventListener('resize',()=>{sizeCv();onS()});
 sizeCv();frame();
 
-/* ---- Quote form (connect to GHL webhook on deploy) ---- */
-$('#qf').addEventListener('submit',e=>{e.preventDefault();const f=e.target;let bad=null;
+/* ---- Quote form → Google Apps Script (saves to Sheet + sends emails) ---- */
+// Paste your Apps Script Web App URL here (Deploy > Manage deployments > Web app URL, ends in /exec)
+const FORM_ENDPOINT='https://script.google.com/macros/s/AKfycbxIqAM1PQ3sOyj8Lt9xVpiXl2kC1wiDoglXiwQ3mxuHVt-mBP6a5bZb3ObaM7MjpzA/exec';
+$('#qf').addEventListener('submit',async e=>{e.preventDefault();const f=e.target,btn=f.querySelector('button[type=submit]'),err=$('#ferr'),done=$('#done');let bad=null;
+  err.style.display='none';done.style.display='none';
   f.querySelectorAll('[required]').forEach(el=>{const ok=el.value.trim()&&(el.type!=='email'||/\S+@\S+\.\S+/.test(el.value));el.classList.toggle('err',!ok);if(!ok&&!bad)bad=el});
   if(bad){bad.focus();return}
-  // TODO: fetch('YOUR_GHL_WEBHOOK_URL',{method:'POST',body:new FormData(f)})
-  $('#done').style.display='block';f.reset()});
+  const fail=m=>{err.textContent=m||'Sorry, your enquiry could not be sent. Please call us on 07376 265606 or email info@jpgbuilder.co.uk.';err.style.display='block'};
+  if(!/^https:\/\/script\.google\.com\//.test(FORM_ENDPOINT)){fail('The form is not connected yet. Please call us on 07376 265606.');return}
+  const label=btn.innerHTML;btn.disabled=true;btn.innerHTML='<span class="spin"></span> Sending';
+  try{
+    const body=new URLSearchParams(new FormData(f));body.append('page',location.href);
+    const res=await fetch(FORM_ENDPOINT,{method:'POST',body});
+    const out=await res.json();
+    if(!out.ok)throw new Error(out.error||'');
+    done.style.display='block';f.reset();done.scrollIntoView({block:'center',behavior:'smooth'});
+  }catch(x){fail(x.message&&x.message.length<160&&!/fetch|network|json|token/i.test(x.message)?x.message:'')}
+  finally{btn.disabled=false;btn.innerHTML=label}
+});
 }
 </script>
 <script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
